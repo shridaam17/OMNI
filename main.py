@@ -8,7 +8,6 @@ client = Groq(
     api_key=os.getenv("GROQ_API_KEY")
 )
 
-# Conversation history
 messages = [
     {
         "role": "system",
@@ -16,25 +15,56 @@ messages = [
     }
 ]
 
+tools = [
+    {
+        "type": "function",
+        "function": {
+            "name": "get_current_time",
+            "description": "Returns the current local time.",
+            "parameters": {
+                "type": "object",
+                "properties": {},
+                "required": []
+            }
+        }
+    }
+]
+
 
 def think(user_input):
 
-    # Store user message
     messages.append({
         "role": "user",
         "content": user_input
     })
 
-    # Send conversation history
     response = client.chat.completions.create(
         model="openai/gpt-oss-120b",
-        messages=messages
+        messages=messages,
+        tools=tools,
+        tool_choice="auto"
     )
 
-    # Extract AI response
-    answer = response.choices[0].message.content
+    message = response.choices[0].message
 
-    # Store AI response
+    if message.tool_calls:
+
+        for tool_call in message.tool_calls:
+
+            function_name = tool_call.function.name
+            arguments = tool_call.function.arguments
+
+            print("Function:", function_name)
+            print("Arguments:", arguments)
+
+        # This lesson only inspects tool requests.
+        # Remove the unfinished turn from history.
+        messages.pop()
+
+        return "Tool call detected."
+
+    answer = message.content
+
     messages.append({
         "role": "assistant",
         "content": answer
@@ -50,7 +80,6 @@ while True:
     user_input = input("You: ")
 
     if user_input.lower() == "exit":
-        print("OMNI: Goodbye!")
         break
 
     answer = think(user_input)
