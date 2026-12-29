@@ -1,20 +1,29 @@
 import os
+import json
 from groq import Groq
 from dotenv import load_dotenv
+from tools import get_current_time, open_app
 
 load_dotenv()
 
-client = Groq(
-    api_key=os.getenv("GROQ_API_KEY")
-)
+client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+
+MODEL = "openai/gpt-oss-120b"
 
 messages = [
     {
         "role": "system",
-        "content": "You are OMNI, a personal AI assistant."
+        "content": (
+            "You are OMNI, a personal AI assistant. "
+            "Use available tools when needed. "
+            "Launch applications only when the user requests it. "
+            "Never claim an action succeeded without "
+            "a successful tool result."
+        )
     }
 ]
 
+# Tool definitions
 tools = [
     {
         "type": "function",
@@ -27,8 +36,32 @@ tools = [
                 "required": []
             }
         }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "open_app",
+            "description": "Launches an application on the user's computer.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "app_name": {
+                        "type": "string",
+                        "enum": ["calculator", "notepad"],
+                        "description": "Application to open."
+                    }
+                },
+                "required": ["app_name"]
+            }
+        }
     }
 ]
+
+# Function registry
+available_functions = {
+    "get_current_time": get_current_time,
+    "open_app": open_app
+}
 
 
 def think(user_input):
@@ -38,8 +71,9 @@ def think(user_input):
         "content": user_input
     })
 
+    # First API call
     response = client.chat.completions.create(
-        model="openai/gpt-oss-120b",
+        model=MODEL,
         messages=messages,
         tools=tools,
         tool_choice="auto"
@@ -47,23 +81,57 @@ def think(user_input):
 
     message = response.choices[0].message
 
+    # Check for tool requests
     if message.tool_calls:
+
+        messages.append({
+            "role": "assistant",
+            "content": message.content,
+            "tool_calls": [
+                call.model_dump()
+                for call in message.tool_calls
+            ]
+        })
 
         for tool_call in message.tool_calls:
 
             function_name = tool_call.function.name
-            arguments = tool_call.function.arguments
 
-            print("Function:", function_name)
-            print("Arguments:", arguments)
+            print(f"[Tool requested: {function_name}]")
 
-        # This lesson only inspects tool requests.
-        # Remove the unfinished turn from history.
-        messages.pop()
+            try:
+                arguments = json.loads(
+                    tool_call.function.arguments
+                )
 
-        return "Tool call detected."
+                if function_name in available_functions:
 
-    answer = message.content
+                    function = available_functions[function_name]
+
+                    result = function(**arguments)
+
+                else:
+                    result = "Unknown function."
+
+            except Exception as e:
+                result = f"Tool execution failed: {e}"
+
+            # Send tool result
+            messages.append({
+                "role": "tool",
+                "tool_call_id": tool_call.id,
+                "content": str(result)
+            })
+
+        # Second API call
+        response = client.chat.completions.create(
+            model=MODEL,
+            messages=messages
+        )
+
+        message = response.choices[0].message
+
+    answer = message.content or "No response received."
 
     messages.append({
         "role": "assistant",
@@ -80,6 +148,7 @@ while True:
     user_input = input("You: ")
 
     if user_input.lower() == "exit":
+        print("OMNI: Goodbye!")
         break
 
     answer = think(user_input)
