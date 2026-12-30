@@ -67,6 +67,30 @@ available_functions = {
 }
 
 
+def execute_tool(tool_call):
+
+    function_name = tool_call.function.name
+
+    print(f"[Tool requested: {function_name}]")
+
+    try:
+        arguments = json.loads(
+            tool_call.function.arguments
+        )
+
+        if function_name not in available_functions:
+            return "Unknown function."
+
+        function = available_functions[function_name]
+
+        result = function(**arguments)
+
+        return str(result)
+
+    except Exception as e:
+        return f"Tool execution failed: {e}"
+
+
 def think(user_input):
 
     messages.append({
