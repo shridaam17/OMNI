@@ -98,19 +98,33 @@ def think(user_input):
         "content": user_input
     })
 
-    # First API call
-    response = client.chat.completions.create(
-        model=MODEL,
-        messages=messages,
-        tools=tools,
-        tool_choice="auto"
-    )
+    # Agent loop
+    for iteration in range(MAX_ITERATIONS):
 
-    message = response.choices[0].message
+        print(f"[Iteration {iteration + 1}]")
 
-    # Check for tool requests
-    if message.tool_calls:
+        response = client.chat.completions.create(
+            model=MODEL,
+            messages=messages,
+            tools=tools,
+            tool_choice="auto"
+        )
 
+        message = response.choices[0].message
+
+        # If no tools are requested, return final answer
+        if not message.tool_calls:
+
+            answer = message.content or "No response received."
+
+            messages.append({
+                "role": "assistant",
+                "content": answer
+            })
+
+            return answer
+
+        # Save assistant's tool requests
         messages.append({
             "role": "assistant",
             "content": message.content,
@@ -120,45 +134,21 @@ def think(user_input):
             ]
         })
 
+        # Execute all requested tools
         for tool_call in message.tool_calls:
 
-            function_name = tool_call.function.name
+            result = execute_tool(tool_call)
 
-            print(f"[Tool requested: {function_name}]")
+            print(f"[Tool result: {result}]")
 
-            try:
-                arguments = json.loads(
-                    tool_call.function.arguments
-                )
-
-                if function_name in available_functions:
-
-                    function = available_functions[function_name]
-
-                    result = function(**arguments)
-
-                else:
-                    result = "Unknown function."
-
-            except Exception as e:
-                result = f"Tool execution failed: {e}"
-
-            # Send tool result
             messages.append({
                 "role": "tool",
                 "tool_call_id": tool_call.id,
-                "content": str(result)
+                "content": result
             })
 
-        # Second API call
-        response = client.chat.completions.create(
-            model=MODEL,
-            messages=messages
-        )
-
-        message = response.choices[0].message
-
-    answer = message.content or "No response received."
+    # Stop if maximum iterations are reached
+    answer = "Iteration limit reached. The task may be incomplete."
 
     messages.append({
         "role": "assistant",
